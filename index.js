@@ -1,6 +1,6 @@
 (()=>{
 /**
- * Fakeserver 1.8.0 by sy
+ * Fakeserver 2.0.0 by sy
  * Client-side guild chrome, vanity invite resolve, fake members (list+VC),
  * Sycord CustomProfile-compatible per-user badges/bio/banner/nitro/boost/tiered.
  */
@@ -108,8 +108,16 @@ function featureList(guild){
 function setFeat(list,name,on){var i=list.indexOf(name);if(on){if(i===-1)list.push(name);}else if(i!==-1)list.splice(i,1);}
 function shallow(g){var o={};try{for(var k in g){if(Object.prototype.hasOwnProperty.call(g,k))o[k]=g[k];}}catch(_e){try{o=Object.assign({},g);}catch(__e){return g;}}return o;}
 
+var _fakeMemo={};
+function cfgHash(){
+  try{return JSON.stringify(cfg())+"|"+String(enabled())+"|"+String(applyAllGuilds())+"|"+targetId();}catch(_e){return String(Date.now());}
+}
 function applyFake(guild){
   if(!guild||!guild.id||!shouldPatch(guild.id))return guild;
+  var id=String(guild.id),h=cfgHash(),m=_fakeMemo[id];
+  if(m&&m.h===h&&m.src===guild)return m.out;
+  // if src changed but same hash, still rebuild once
+  if(m&&m.h===h&&m.out)return m.out;
   var c=cfg(),g=shallow(guild);
   try{
     if(c.members!=null&&c.members>=0){g.memberCount=c.members;g.approximate_member_count=c.members;g.member_count=c.members;}
@@ -134,6 +142,7 @@ function applyFake(guild){
     if(c.boostLevel!=null&&c.boostLevel>=3){setFeat(feats,"VANITY_URL",true);setFeat(feats,"ANIMATED_BANNER",true);setFeat(feats,"BANNER",true);}
     g.features=feats;
   }catch(_e){return guild;}
+  _fakeMemo[id]={h:h,src:guild,out:g};
   return g;
 }
 
@@ -458,35 +467,40 @@ function patchInviteResolve(){
       }));}catch(_e){}
     });
   });
-  try{
-    var HTTP=fbp("get","post","put")||fbp("get","post");
-    if(HTTP&&typeof HTTP.get==="function")unpatches.push(patcher.instead("get",HTTP,function(args,orig){
-      try{var opts=args&&args[0],url=String((opts&&(opts.url||opts))||""),m=url.match(/\/invites\/([a-zA-Z0-9-]+)/i);
-        if(m&&vanityMatches(m[1])){var fake=buildFakeInvite(m[1]);if(fake)return Promise.resolve({status:200,body:fake,ok:true});}
-      }catch(_e){}
-      return orig.apply(this,args);
-    }));
-  }catch(_e){}
+  /* HTTP.get invite intercept removed — was breaking connection */
+
   try{
     var Flux=fbp("dispatch","subscribe")||fbs("Dispatcher");
-    if(Flux&&typeof Flux.dispatch==="function")unpatches.push(patcher.instead("dispatch",Flux,function(args,orig){
-      var a=args&&args[0];
-      if(a&&a.type==="INVITE_RESOLVE_FAILURE"&&vanityMatches(a.code)){
-        var fake=buildFakeInvite(a.code);if(fake)return orig.call(this,{type:"INVITE_RESOLVE_SUCCESS",invite:fake,code:a.code});
-      }
-      return orig.apply(this,args);
-    }));
+    if(Flux&&typeof Flux.dispatch==="function"){
+      // after only — never replace the dispatcher; connection-critical
+      unpatches.push(patcher.after("dispatch",Flux,function(args){
+        try{
+          var a=args&&args[0];
+          if(a&&a.type==="INVITE_RESOLVE_FAILURE"&&vanityMatches(a.code)){
+            var fake=buildFakeInvite(a.code);
+            if(fake){
+              try{Flux.dispatch({type:"INVITE_RESOLVE_SUCCESS",invite:fake,code:a.code});}catch(_e){}
+            }
+          }
+        }catch(_e){}
+      }));
+    }
   }catch(_e){}
 }
 
+var _applyTimer=null,_applyGen=0;
+function scheduleApply(){
+  if(_applyTimer)clearTimeout(_applyTimer);
+  _applyTimer=setTimeout(function(){_applyTimer=null;applyAll();},400);
+}
 function applyAll(){
   try{unpatches.forEach(function(u){try{u();}catch(_e){}});}catch(_e){}
-  unpatches=[];invalidateProfiles();_badgeSources={};
+  unpatches=[];invalidateProfiles();_badgeSources={};_fakeMemo={};
   if(!enabled())return;
   patchGuildStore();patchMemberCountStore();patchInviteResolve();
   patchUserStore();patchUserProfileStore();patchUseBadges();
   patchMemberStore();patchPresence();patchVoiceStateStore();
-  log("1.8 · "+parseProfiles().length+" profiles");
+  log("2.0 · "+parseProfiles().length+" profiles");
 }
 function onLoad(){
   try{
@@ -499,9 +513,9 @@ function onLoad(){
     ["guildId","members","online","boosts","boostLevel","vanity","name","description","vcChannelId","vcCount","vcProfiles","injectMax","guildIcon","guildBanner","guildSplash"].forEach(function(k){if(storage[k]==null)storage[k]="";});
     ["featureVerified","featurePartnered","featureCommunity","featureDiscoverable","featureVanity","featureBanner","featureAnimatedBanner","featureAnimatedIcon"].forEach(function(k){if(typeof storage[k]!=="boolean")storage[k]=false;});
   }catch(_e){}
-  applyAll();toast("Fakeserver 1.8");
+  applyAll();toast("Fakeserver 2.0");
 }
-function onUnload(){try{unpatches.forEach(function(u){try{u();}catch(_e){}});}catch(_e){}unpatches=[];invalidateProfiles();_badgeSources={};}
+function onUnload(){try{unpatches.forEach(function(u){try{u();}catch(_e){}});}catch(_e){}unpatches=[];invalidateProfiles();_badgeSources={};_fakeMemo={};}
 
 function Settings(){
   try{
@@ -516,7 +530,7 @@ function Settings(){
     }
     function Field(label,key,placeholder,keyboard){
       var state=useState(String(storage[key]==null?"":storage[key]));var val=state[0],setVal=state[1];
-      function commit(t){setVal(t);storage[key]=t;invalidateProfiles();applyAll();}
+      function commit(t){setVal(t);storage[key]=t;invalidateProfiles();scheduleApply();}
       if(FormInput)return React.createElement(FormInput,{title:label,value:val,placeholder:placeholder||"",onChange:commit,keyboardType:keyboard||"default"});
       return React.createElement(RN.View||"View",{style:{padding:12}},
         React.createElement(RN.Text||"Text",{style:{color:"#ccc",fontSize:13}},label),
@@ -546,9 +560,24 @@ function Settings(){
     kids.push(React.createElement(RN.Text||"Text",{style:{color:"#9cf",fontSize:11,padding:12,lineHeight:16}},
       "Sycord CustomProfile schema. badges + customBadgeIds + nitroLevel 0-8 + boostMonths 0-8 + tieredBadges {account_age,streaming,game_time,game_variety}."
     ));
-    if(FormSection)return React.createElement(FormSection,{title:"Fakeserver 1.8.0"},kids);
-    if(RN&&RN.ScrollView)return React.createElement(RN.ScrollView,{contentContainerStyle:{paddingBottom:100}},kids);
-    return React.createElement(React.Fragment,null,kids);
+    var title="Fakeserver 2.0.0";
+    var body=kids;
+    if(FormSection)body=React.createElement(FormSection,{title:title},kids);
+    // Vendetta/Revenge settings hosts often ignore flex; use explicit scroll + min height content
+    var SV=(RN&&RN.ScrollView)||(ui.components&&ui.components.Forms&&ui.components.Forms.ScrollView)||null;
+    if(!SV)try{var RNmod=metro.common&&metro.common.ReactNative;if(RNmod&&RNmod.ScrollView)SV=RNmod.ScrollView;}catch(_e){}
+    if(SV){
+      return React.createElement(SV,{
+        style:{flex:1,height:"100%"},
+        contentContainerStyle:{paddingBottom:160,paddingHorizontal:4,flexGrow:1},
+        keyboardShouldPersistTaps:"handled",
+        nestedScrollEnabled:true,
+        showsVerticalScrollIndicator:true,
+        bounces:true,
+        removeClippedSubviews:false
+      },body);
+    }
+    return React.createElement(React.Fragment,null,body);
   }catch(e){log("Settings",String(e));return null;}
 }
 return{onLoad:onLoad,onUnload:onUnload,settings:Settings};
