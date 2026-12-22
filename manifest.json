@@ -1,0 +1,16 @@
+{
+  "name": "Fakeserver",
+  "description": "Fakeserver 1.8.0 \u2014 full surface: guild chrome+media, vanity, member list+VC, Sycord CustomProfile badges/nitro/boost/tiered on each fake member, unlimited counts.",
+  "authors": [
+    {
+      "name": "sy",
+      "id": "0"
+    }
+  ],
+  "main": "index.js",
+  "vendetta": {
+    "icon": "ic_people_24px"
+  },
+  "version": "1.8.0",
+  "hash": "1c130383e31fd0b20cd64a175645476fc6f9971309819e92a154be0567f314ab"
+}
