@@ -1,1 +1,1 @@
-Fakeserver 2.3 — official Endcord/Vendetta paths only.
+Fakeserver 2.5 — count-only by default, inject opt-in.

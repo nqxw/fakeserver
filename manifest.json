@@ -1,6 +1,6 @@
 {
   "name": "Fakeserver",
-  "description": "Fakeserver 2.3.0 \u2014 official vendetta.patcher + metro + ui.components paths. pushPatch guards, orig guards, badgespoof-aligned Settings.",
+  "description": "Fakeserver 2.5.0 \u2014 amounts are count-only (MemberCountStore). Member/VC/profile inject OFF by default. No heavy patches until toggled. Stops YOU-tab / server open crash.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_people_24px"
   },
-  "version": "2.3.0",
-  "hash": "fd5f4a9143f83afba2e45fe7b1a4aa47843257dfc7fa62590b2427033d0cc8c7"
+  "version": "2.5.0",
+  "hash": "94808fd4a2df821420ee6fb0da68836fe8da775720100732c66311d0b9d529b4"
 }

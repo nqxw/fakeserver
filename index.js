@@ -1,6 +1,6 @@
 (()=>{
 /**
- * Fakeserver 2.3.0 by sy
+ * Fakeserver 2.5.0 by sy
  * Client-side guild chrome, vanity invite resolve, fake members (list+VC),
  * Sycord CustomProfile-compatible per-user badges/bio/banner/nitro/boost/tiered.
  */
@@ -88,9 +88,9 @@ function enabled(){try{return storage.enabled!==false;}catch(_e){return true;}}
 function targetId(){try{return String(storage.guildId||"").trim();}catch(_e){return "";}}
 function applyAllGuilds(){try{return !!storage.applyAll;}catch(_e){return false;}}
 function vanityResolve(){try{return storage.vanityResolve!==false;}catch(_e){return true;}}
-function vcEnabled(){try{return storage.vcEnabled!==false;}catch(_e){return true;}}
-function membersEnabled(){try{return storage.membersEnabled!==false;}catch(_e){return true;}}
-function profilesEnabled(){try{return storage.profilesEnabled!==false;}catch(_e){return true;}}
+function vcEnabled(){try{return storage.vcEnabled===true;}catch(_e){return false;}}
+function membersEnabled(){try{return storage.membersEnabled===true;}catch(_e){return false;}}
+function profilesEnabled(){try{return storage.profilesEnabled===true;}catch(_e){return false;}}
 function num(key){try{var v=storage[key];if(v==null||v==="")return null;var n=Number(String(v).replace(/,/g,""));return isFinite(n)?n:null;}catch(_e){return null;}}
 function str(key){try{var v=storage[key];if(v==null||v==="")return null;return String(v);}catch(_e){return null;}}
 function bool(key,def){try{if(storage[key]==null)return def;return !!storage[key];}catch(_e){return def;}}
@@ -128,8 +128,6 @@ function cfgHash(){
 function applyFake(guild){
   if(!guild||!guild.id||!shouldPatch(guild.id))return guild;
   var id=String(guild.id),h=cfgHash(),m=_fakeMemo[id];
-  if(m&&m.h===h&&m.src===guild)return m.out;
-  // if src changed but same hash, still rebuild once
   if(m&&m.h===h&&m.out)return m.out;
   var c=cfg(),g=shallow(guild);
   try{
@@ -189,7 +187,7 @@ function buildFakeInvite(code){
   };
 }
 
-function softInjectLimit(){var n=num("injectMax");return (n!=null&&n>0&&isFinite(n))?Math.floor(n):5000;}
+function softInjectLimit(){var n=num("injectMax");var v=(n!=null&&n>0&&isFinite(n))?Math.floor(n):50;if(v>150)v=150;return v;}
 function fakeId(i){try{return String(1100000000000000000+i*17+7);}catch(_e){return "11"+(10000000000000+i);}}
 function flagsFromNames(arr){
   var f=0;if(!arr)return f;
@@ -246,9 +244,13 @@ function parseProfiles(){
     if(n>limit){log("inject soft-limit",n,"→",limit);n=limit;}
     for(var i=0;i<n;i++)list.push({username:"Member"+(i+1),id:fakeId(i)});
   }
+  if(list.length>softInjectLimit()){
+    log("profiles clipped",list.length,"→",softInjectLimit());
+    list=list.slice(0,softInjectLimit());
+  }
   _profileCache=list;_profileCacheKey=key;return list;
 }
-function invalidateProfiles(){_profileCache=null;_profileCacheKey="";}
+function invalidateProfiles(){_profileCache=null;_profileCacheKey="";_fakeMemo={};_memberMapMemo={};_voiceMapMemo={};}
 function findProfile(id){var p=parseProfiles();for(var i=0;i<p.length;i++)if(String(p[i].id)===String(id))return p[i];return null;}
 
 function buildBadges(p){
@@ -334,12 +336,17 @@ function injectVoiceMap(map,channelId,guildId){
   profiles.forEach(function(p,i){var uid=String(p.id);if(out[uid]&&!out[uid]._fakeserver)return;out[uid]=makeVoiceState(uid,channelId,guildId,i);});
   return out;
 }
+var _memberMapMemo={},_voiceMapMemo={};
 function injectMemberMap(map,guildId){
   if(!enabled()||!membersEnabled())return map;
   if(!shouldPatch(guildId)&&!(applyAllGuilds()&&guildId))return map;
   var profiles=parseProfiles();if(!profiles.length)return map||{};
+  var h=cfgHash()+"|"+String(guildId)+"|"+profiles.length;
+  var prev=_memberMapMemo[h];
+  if(prev&&prev.base===map)return prev.out;
   var out={};if(map&&typeof map==="object"){try{for(var k in map)if(Object.prototype.hasOwnProperty.call(map,k))out[k]=map[k];}catch(_e){out=map||{};}}
   profiles.forEach(function(p){var uid=String(p.id);if(out[uid]&&!out[uid]._fakeserver)return;out[uid]=makeMember(p,guildId);});
+  _memberMapMemo={};_memberMapMemo[h]={base:map,out:out};
   return out;
 }
 
@@ -442,20 +449,22 @@ function patchVoiceStateStore(){
 }
 function patchGuildStore(){
   var store=getGuildStore();if(!store)return;
-  if(typeof store.getGuild==="function")try{if(patcher&&typeof patcher.after==="function")pushPatch(patcher.after("getGuild",store,function(a,g){return applyFake(g);}));}catch(_e){}
-  if(typeof store.getGuilds==="function")try{if(patcher&&typeof patcher.after==="function")pushPatch(patcher.after("getGuilds",store,function(_a,guilds){
-    if(!guilds)return guilds;
-    try{if(Array.isArray(guilds))return guilds.map(function(g){return applyFake(g);});
-      if(typeof guilds==="object"){var out={};Object.keys(guilds).forEach(function(id){out[id]=applyFake(guilds[id]);});return out;}}catch(_e){}
-    return guilds;
-  }));}catch(_e){}
+  if(typeof store.getGuild==="function")try{if(patcher&&typeof patcher.after==="function")pushPatch(patcher.after("getGuild",store,function(a,g){try{return applyFake(g);}catch(_e){return g;}}));}catch(_e){}
+  /* getGuilds not patched — only getGuild(target) to avoid full-list ref churn */
 }
 function patchMemberCountStore(){
   var store=fbs("GuildMemberCountStore")||fbp("getMemberCount","getOnlineCount");if(!store)return;
   function wrap(fn,kind){if(typeof store[fn]!=="function")return;
     try{if(patcher&&typeof patcher.instead==="function")pushPatch(patcher.instead(fn,store,function(args,orig){
-      var id=args&&args[0];if(shouldPatch(id)){var c=cfg();if(kind==="online"&&c.online!=null)return c.online;if(kind==="members"&&c.members!=null)return c.members;}
-      return orig.apply(this,args);
+      try{
+        var id=args&&args[0];
+        if(shouldPatch(id)){
+          var c=cfg();
+          if(kind==="online"&&c.online!=null&&isFinite(c.online))return c.online;
+          if(kind==="members"&&c.members!=null&&isFinite(c.members))return c.members;
+        }
+      }catch(_e){}
+      try{return typeof orig==="function"?orig.apply(this,args):0;}catch(_e){return 0;}
     }));}catch(_e){}}
   wrap("getMemberCount","members");wrap("getOnlineCount","online");wrap("getPresenceCount","online");
 }
@@ -509,35 +518,46 @@ function scheduleApply(){
 function applyAll(){
   try{unpatchAll();}catch(_e){}
   try{invalidateProfiles();}catch(_e){}
-  _badgeSources={};_fakeMemo={};
+  _badgeSources={};_fakeMemo={};_memberMapMemo={};_voiceMapMemo={};
   if(!enabled())return;
   if(!patcher){log("no vendetta.patcher");return;}
   function run(name,fn){try{fn();}catch(e){log(name,String(e));}}
-  run("guild",patchGuildStore);
+  /* always: count chrome only — cheap, no object graphs */
   run("memberCount",patchMemberCountStore);
-  run("invite",patchInviteResolve);
-  run("user",patchUserStore);
-  run("userProfile",patchUserProfileStore);
-  run("badges",patchUseBadges);
-  run("member",patchMemberStore);
-  run("presence",patchPresence);
-  run("voice",patchVoiceStateStore);
-  try{log("2.3 · "+parseProfiles().length+" profiles");}catch(_e){}
+  /* guild chrome (boosts/vanity/icon) only with a target or apply-all */
+  if(targetId()||applyAllGuilds())run("guild",patchGuildStore);
+  if(vanityResolve()&&(targetId()||applyAllGuilds()))run("invite",patchInviteResolve);
+  /* heavy inject paths — off by default */
+  if(membersEnabled()){
+    run("member",patchMemberStore);
+    run("user",patchUserStore);
+    run("presence",patchPresence);
+  }
+  if(vcEnabled()){
+    run("voice",patchVoiceStateStore);
+    if(!membersEnabled())run("user",patchUserStore);
+  }
+  if(profilesEnabled()){
+    run("userProfile",patchUserProfileStore);
+    run("badges",patchUseBadges);
+    if(!membersEnabled()&&!vcEnabled())run("user",patchUserStore);
+  }
+  try{log("2.5 · counts ok · inject members="+membersEnabled()+" vc="+vcEnabled()+" profiles="+profilesEnabled());}catch(_e){}
 }
 function onLoad(){
   try{
     if(typeof storage.enabled!=="boolean")storage.enabled=true;
     if(typeof storage.applyAll!=="boolean")storage.applyAll=false;
     if(typeof storage.vanityResolve!=="boolean")storage.vanityResolve=true;
-    if(typeof storage.vcEnabled!=="boolean")storage.vcEnabled=true;
-    if(typeof storage.membersEnabled!=="boolean")storage.membersEnabled=true;
-    if(typeof storage.profilesEnabled!=="boolean")storage.profilesEnabled=true;
+    if(typeof storage.vcEnabled!=="boolean")storage.vcEnabled=false;
+    if(typeof storage.membersEnabled!=="boolean")storage.membersEnabled=false;
+    if(typeof storage.profilesEnabled!=="boolean")storage.profilesEnabled=false;
     ["guildId","members","online","boosts","boostLevel","vanity","name","description","vcChannelId","vcCount","vcProfiles","injectMax","guildIcon","guildBanner","guildSplash"].forEach(function(k){if(storage[k]==null)storage[k]="";});
     ["featureVerified","featurePartnered","featureCommunity","featureDiscoverable","featureVanity","featureBanner","featureAnimatedBanner","featureAnimatedIcon"].forEach(function(k){if(typeof storage[k]!=="boolean")storage[k]=false;});
   }catch(_e){}
-  try{if(!patcher)toast("Fakeserver: no patcher");else setTimeout(function(){try{applyAll();}catch(e){log("applyAll",String(e));}},0);}catch(_e){}toast("Fakeserver 2.3");
+  try{if(!patcher)toast("Fakeserver: no patcher");else setTimeout(function(){try{applyAll();}catch(e){log("applyAll",String(e));}},0);}catch(_e){}toast("Fakeserver 2.5");
 }
-function onUnload(){try{unpatchAll();}catch(_e){}try{invalidateProfiles();}catch(_e){}_badgeSources={};_fakeMemo={};}
+function onUnload(){try{unpatchAll();}catch(_e){}try{invalidateProfiles();}catch(_e){}_badgeSources={};_fakeMemo={};_memberMapMemo={};_voiceMapMemo={};}
 
 function Settings(){
   try{
@@ -577,7 +597,7 @@ function Settings(){
     function Field(label,key,ph){
       var st=useState(String(storage[key]==null?"":storage[key]));
       var val=st[0],setVal=st[1];
-      function commit(t){setVal(t);storage[key]=t;try{invalidateProfiles();scheduleApply();}catch(_e){}}
+      function commit(t){setVal(t);storage[key]=t;try{invalidateProfiles();_fakeMemo={};}catch(_e){}}
       if(FormInput)return React.createElement(FormInput,{title:label,value:val,placeholder:ph||"",onChange:commit});
       return React.createElement(View,{style:{paddingHorizontal:12,paddingVertical:8}},
         React.createElement(Text,{style:{color:"#ccc",fontSize:13,marginBottom:4}},label),
@@ -607,12 +627,12 @@ function Settings(){
       Field("VC channel ID","vcChannelId","empty=all"),
       Field("People count","vcCount",""),
       Field("Profiles JSON","vcProfiles","CustomProfile schema"),
-      Field("Inject soft-max","injectMax","5000"),
-      Line("GuildStore · GuildMemberCountStore · GuildMemberStore · VoiceStateStore · invite resolve","#666"),
-      Line("Fakeserver 2.3 · vendetta.patcher "+(patcher?"ok":"missing"),"#666")
+      Field("Inject soft-max (objects, max 150)","injectMax","50"),
+      Line("Amounts (members/online/boosts) = counts only. Turn on Member list / VC / Profiles to inject people.","#9cf"),
+      Line("Fakeserver 2.5 · vendetta.patcher "+(patcher?"ok":"missing"),"#666")
     ];
 
-    var body=FormSection?React.createElement(FormSection,{title:"Fakeserver 2.3.0"},kids):React.createElement(View,null,kids);
+    var body=FormSection?React.createElement(FormSection,{title:"Fakeserver 2.5.0"},kids):React.createElement(View,null,kids);
     if(ScrollView){
       return React.createElement(ScrollView,{
         style:{flex:1},
