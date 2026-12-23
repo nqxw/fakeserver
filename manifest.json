@@ -1,6 +1,6 @@
 {
   "name": "Fakeserver",
-  "description": "Fakeserver 2.0.0 \u2014 memoized guild fakes (stops connection dialog), no HTTP hijack, scrollable settings, debounced apply.",
+  "description": "Fakeserver 2.3.0 \u2014 official vendetta.patcher + metro + ui.components paths. pushPatch guards, orig guards, badgespoof-aligned Settings.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_people_24px"
   },
-  "version": "2.0.0",
-  "hash": "064382152b210e131f6238e6fd35374b4f1d9bcd393b1765c2cb2a8105e0f970"
+  "version": "2.3.0",
+  "hash": "fd5f4a9143f83afba2e45fe7b1a4aa47843257dfc7fa62590b2427033d0cc8c7"
 }

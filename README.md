@@ -1,1 +1,1 @@
-Fakeserver 1.8.0 — see plugin settings help text.
+Fakeserver 2.3 — official Endcord/Vendetta paths only.
