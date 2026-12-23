@@ -1,1 +1,1 @@
-Fakeserver 2.5 — count-only by default, inject opt-in.
+Fakeserver 2.6 — guild prototype preserved; features stays Set.

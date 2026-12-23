@@ -1,6 +1,6 @@
 (()=>{
 /**
- * Fakeserver 2.5.0 by sy
+ * Fakeserver 2.6.0 by sy
  * Client-side guild chrome, vanity invite resolve, fake members (list+VC),
  * Sycord CustomProfile-compatible per-user badges/bio/banner/nitro/boost/tiered.
  */
@@ -116,10 +116,30 @@ function featureList(guild){
   var f=guild&&guild.features;if(!f)return [];
   if(Array.isArray(f))return f.slice();
   try{if(typeof f.has==="function")return Array.from(f);}catch(_e){}
+  try{return Array.prototype.slice.call(f);}catch(_e){}
   return [];
 }
 function setFeat(list,name,on){var i=list.indexOf(name);if(on){if(i===-1)list.push(name);}else if(i!==-1)list.splice(i,1);}
-function shallow(g){var o={};try{for(var k in g){if(Object.prototype.hasOwnProperty.call(g,k))o[k]=g[k];}}catch(_e){try{o=Object.assign({},g);}catch(__e){return g;}}return o;}
+/** Keep prototype so guild methods (isHub, etc.) stay callable — plain {} broke GuildChannelsList. */
+function cloneGuild(guild){
+  try{
+    var proto=Object.getPrototypeOf(guild);
+    var g=proto?Object.create(proto):{};
+    try{Object.assign(g,guild);}catch(_e){
+      for(var k in guild){try{g[k]=guild[k];}catch(__e){}}
+    }
+    return g;
+  }catch(_e){
+    try{return Object.assign({},guild);}catch(__e){return guild;}
+  }
+}
+function featuresNeedPatch(c){
+  return !!(c.featureVerified||c.featurePartnered||c.featureCommunity||c.featureDiscoverable||c.featureVanity||c.featureBanner||c.featureAnimatedBanner||c.featureAnimatedIcon||c.vanity||(c.boostLevel!=null&&c.boostLevel>=2));
+}
+function needsGuildObjectPatch(){
+  var c=cfg();
+  return !!(c.boosts!=null||c.boostLevel!=null||c.vanity||c.name||c.description||c.guildIcon||c.guildBanner||c.guildSplash||featuresNeedPatch(c));
+}
 
 var _fakeMemo={};
 function cfgHash(){
@@ -127,9 +147,13 @@ function cfgHash(){
 }
 function applyFake(guild){
   if(!guild||!guild.id||!shouldPatch(guild.id))return guild;
+  if(!needsGuildObjectPatch()){
+    /* counts-only: do not clone — MemberCountStore handles numbers; avoids isHub crash */
+    return guild;
+  }
   var id=String(guild.id),h=cfgHash(),m=_fakeMemo[id];
   if(m&&m.h===h&&m.out)return m.out;
-  var c=cfg(),g=shallow(guild);
+  var c=cfg(),g=cloneGuild(guild);
   try{
     if(c.members!=null&&c.members>=0){g.memberCount=c.members;g.approximate_member_count=c.members;g.member_count=c.members;}
     if(c.online!=null&&c.online>=0){g.presenceCount=c.online;g.approximate_presence_count=c.online;g.presence_count=c.online;}
@@ -141,17 +165,24 @@ function applyFake(guild){
     if(c.guildIcon!=null)g.icon=c.guildIcon;
     if(c.guildBanner!=null)g.banner=c.guildBanner;
     if(c.guildSplash!=null)g.splash=c.guildSplash;
-    var feats=featureList(guild);
-    setFeat(feats,"VERIFIED",!!c.featureVerified);
-    setFeat(feats,"PARTNERED",!!c.featurePartnered);
-    setFeat(feats,"COMMUNITY",!!c.featureCommunity);
-    setFeat(feats,"DISCOVERABLE",!!c.featureDiscoverable);
-    setFeat(feats,"VANITY_URL",!!(c.featureVanity||c.vanity));
-    setFeat(feats,"BANNER",!!c.featureBanner||(c.boostLevel!=null&&c.boostLevel>=2));
-    setFeat(feats,"ANIMATED_ICON",!!c.featureAnimatedIcon);
-    setFeat(feats,"ANIMATED_BANNER",!!c.featureAnimatedBanner||(c.boostLevel!=null&&c.boostLevel>=3));
-    if(c.boostLevel!=null&&c.boostLevel>=3){setFeat(feats,"VANITY_URL",true);setFeat(feats,"ANIMATED_BANNER",true);setFeat(feats,"BANNER",true);}
-    g.features=feats;
+    if(featuresNeedPatch(c)){
+      var feats=featureList(guild);
+      setFeat(feats,"VERIFIED",!!c.featureVerified);
+      setFeat(feats,"PARTNERED",!!c.featurePartnered);
+      setFeat(feats,"COMMUNITY",!!c.featureCommunity);
+      setFeat(feats,"DISCOVERABLE",!!c.featureDiscoverable);
+      setFeat(feats,"VANITY_URL",!!(c.featureVanity||c.vanity));
+      setFeat(feats,"BANNER",!!c.featureBanner||(c.boostLevel!=null&&c.boostLevel>=2));
+      setFeat(feats,"ANIMATED_ICON",!!c.featureAnimatedIcon);
+      setFeat(feats,"ANIMATED_BANNER",!!c.featureAnimatedBanner||(c.boostLevel!=null&&c.boostLevel>=3));
+      if(c.boostLevel!=null&&c.boostLevel>=3){setFeat(feats,"VANITY_URL",true);setFeat(feats,"ANIMATED_BANNER",true);setFeat(feats,"BANNER",true);}
+      var origF=guild.features;
+      if(origF&&typeof origF.has==="function"&&typeof Set!=="undefined"){
+        try{g.features=new Set(feats);}catch(_e){g.features=feats;}
+      }else{
+        g.features=feats;
+      }
+    }
   }catch(_e){return guild;}
   _fakeMemo[id]={h:h,src:guild,out:g};
   return g;
@@ -525,7 +556,7 @@ function applyAll(){
   /* always: count chrome only — cheap, no object graphs */
   run("memberCount",patchMemberCountStore);
   /* guild chrome (boosts/vanity/icon) only with a target or apply-all */
-  if(targetId()||applyAllGuilds())run("guild",patchGuildStore);
+  if((targetId()||applyAllGuilds())&&needsGuildObjectPatch())run("guild",patchGuildStore);
   if(vanityResolve()&&(targetId()||applyAllGuilds()))run("invite",patchInviteResolve);
   /* heavy inject paths — off by default */
   if(membersEnabled()){
@@ -542,7 +573,7 @@ function applyAll(){
     run("badges",patchUseBadges);
     if(!membersEnabled()&&!vcEnabled())run("user",patchUserStore);
   }
-  try{log("2.5 · counts ok · inject members="+membersEnabled()+" vc="+vcEnabled()+" profiles="+profilesEnabled());}catch(_e){}
+  try{log("2.6 · counts ok · inject members="+membersEnabled()+" vc="+vcEnabled()+" profiles="+profilesEnabled());}catch(_e){}
 }
 function onLoad(){
   try{
@@ -555,7 +586,7 @@ function onLoad(){
     ["guildId","members","online","boosts","boostLevel","vanity","name","description","vcChannelId","vcCount","vcProfiles","injectMax","guildIcon","guildBanner","guildSplash"].forEach(function(k){if(storage[k]==null)storage[k]="";});
     ["featureVerified","featurePartnered","featureCommunity","featureDiscoverable","featureVanity","featureBanner","featureAnimatedBanner","featureAnimatedIcon"].forEach(function(k){if(typeof storage[k]!=="boolean")storage[k]=false;});
   }catch(_e){}
-  try{if(!patcher)toast("Fakeserver: no patcher");else setTimeout(function(){try{applyAll();}catch(e){log("applyAll",String(e));}},0);}catch(_e){}toast("Fakeserver 2.5");
+  try{if(!patcher)toast("Fakeserver: no patcher");else setTimeout(function(){try{applyAll();}catch(e){log("applyAll",String(e));}},0);}catch(_e){}toast("Fakeserver 2.6");
 }
 function onUnload(){try{unpatchAll();}catch(_e){}try{invalidateProfiles();}catch(_e){}_badgeSources={};_fakeMemo={};_memberMapMemo={};_voiceMapMemo={};}
 
@@ -629,10 +660,10 @@ function Settings(){
       Field("Profiles JSON","vcProfiles","CustomProfile schema"),
       Field("Inject soft-max (objects, max 150)","injectMax","50"),
       Line("Amounts (members/online/boosts) = counts only. Turn on Member list / VC / Profiles to inject people.","#9cf"),
-      Line("Fakeserver 2.5 · vendetta.patcher "+(patcher?"ok":"missing"),"#666")
+      Line("Fakeserver 2.6 · vendetta.patcher "+(patcher?"ok":"missing"),"#666")
     ];
 
-    var body=FormSection?React.createElement(FormSection,{title:"Fakeserver 2.5.0"},kids):React.createElement(View,null,kids);
+    var body=FormSection?React.createElement(FormSection,{title:"Fakeserver 2.6.0"},kids):React.createElement(View,null,kids);
     if(ScrollView){
       return React.createElement(ScrollView,{
         style:{flex:1},
