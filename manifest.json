@@ -1,16 +1,15 @@
 {
-  "name": "Fakeserver",
-  "description": "Fakeserver 2.6.0 \u2014 preserves guild prototype + features.has (fixes useIsHubForGuild undefined is not a function). Counts-only skips getGuild clone.",
-  "authors": [
-    {
-      "name": "sy",
-      "id": "0"
-    }
-  ],
-  "main": "index.js",
-  "vendetta": {
-    "icon": "ic_people_24px"
-  },
-  "version": "2.6.0",
-  "hash": "fcc1ea9b36c6bea424aed0c319b4fe7cb1a548b4f7704ec301339079dae91a0e"
+    "name": "Fakeserver",
+    "description": "Preview a server your way, only on your screen: name, icon, banner, numbers, boosts and made-up members.",
+    "authors": [
+        {
+            "name": "sy"
+        }
+    ],
+    "main": "index.js",
+    "vendetta": {
+        "icon": "ic_people_24px"
+    },
+    "version": "3.1.0",
+    "hash": "cd8fcecefb0a2821854111043d1937dec28922248601ee2ff01b945d69d05884"
 }
